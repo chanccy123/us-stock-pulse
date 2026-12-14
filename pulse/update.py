@@ -1,0 +1,33 @@
+import argparse
+import json
+import logging
+from pathlib import Path
+from .calendar import completed_sessions
+from . import sources
+from .config import REFERENCE
+from .metrics import build
+
+def main():
+    p=argparse.ArgumentParser(description='Generate an end-of-day US Stock Pulse snapshot')
+    p.add_argument('--mode',choices=['demo','live'],default='demo')
+    p.add_argument('--output',type=Path,default=Path('site/data/latest.json'))
+    p.add_argument('--universe-csv',type=Path,help='CSV columns symbol,name,sector (or Wikipedia column names)')
+    p.add_argument('--now',help='Optional ISO timestamp with timezone for reproducibility')
+    p.add_argument('--skip-if-current',action='store_true')
+    args=p.parse_args(); logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
+    sessions=completed_sessions(args.now)
+    if args.skip_if_current and args.output.exists():
+        try: old=json.loads(args.output.read_text(encoding='utf-8'))
+        except (OSError,ValueError): old={}
+        if old.get('as_of')==str(sessions[-1].date()) and old.get('mode')==args.mode:
+            logging.info('Already updated for %s',sessions[-1].date()); return
+    if args.mode=='demo':
+        u,a,r,v,f=sources.demo(sessions); source='deterministic synthetic sample'
+    else:
+        u=sources.universe(args.universe_csv); a,r,v=sources.prices([*u.index,*REFERENCE],sessions); f=sources.fred(sessions)
+        source='user supplied CSV' if args.universe_csv else sources.WIKI
+    snapshot=build(u,a,r,v,f,args.mode,source)
+    args.output.parent.mkdir(parents=True,exist_ok=True)
+    tmp=args.output.with_suffix('.tmp'); tmp.write_text(json.dumps(snapshot,ensure_ascii=False,allow_nan=False,separators=(',',':')),encoding='utf-8'); tmp.replace(args.output)
+    logging.info('Published %s snapshot for %s (%s/%s symbols)',args.mode,snapshot['as_of'],snapshot['universe']['eligible'],snapshot['universe']['total'])
+if __name__=='__main__': main()
