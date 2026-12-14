@@ -6,6 +6,7 @@ from .calendar import completed_sessions
 from . import sources
 from .config import REFERENCE
 from .metrics import build
+from .advanced import synthetic_ohlc, theme_rotation, export_charts, daily_review
 
 def main():
     p=argparse.ArgumentParser(description='Generate an end-of-day US Stock Pulse snapshot')
@@ -22,11 +23,14 @@ def main():
         if old.get('as_of')==str(sessions[-1].date()) and old.get('mode')==args.mode:
             logging.info('Already updated for %s',sessions[-1].date()); return
     if args.mode=='demo':
-        u,a,r,v,f=sources.demo(sessions); source='deterministic synthetic sample'
+        u,a,r,v,f=sources.demo(sessions); ohlc=synthetic_ohlc(r); source='deterministic synthetic sample'
     else:
-        u=sources.universe(args.universe_csv); a,r,v=sources.prices([*u.index,*REFERENCE],sessions); f=sources.fred(sessions)
+        u=sources.universe(args.universe_csv); a,r,v,ohlc=sources.prices([*u.index,*REFERENCE],sessions,include_ohlc=True); f=sources.fred(sessions)
         source='user supplied CSV' if args.universe_csv else sources.WIKI
     snapshot=build(u,a,r,v,f,args.mode,source)
+    snapshot['theme_rotation']=theme_rotation(a)
+    export_charts(snapshot,a,r,v,ohlc,u,args.output.parent/'charts')
+    snapshot['review']=daily_review(snapshot)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     tmp=args.output.with_suffix('.tmp'); tmp.write_text(json.dumps(snapshot,ensure_ascii=False,allow_nan=False,separators=(',',':')),encoding='utf-8'); tmp.replace(args.output)
     logging.info('Published %s snapshot for %s (%s/%s symbols)',args.mode,snapshot['as_of'],snapshot['universe']['eligible'],snapshot['universe']['total'])

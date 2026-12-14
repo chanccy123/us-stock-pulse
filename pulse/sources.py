@@ -43,11 +43,11 @@ def extract_field(frame, field, tickers):
     out.index=pd.DatetimeIndex(out.index).tz_localize(None).normalize()
     return out[~out.index.duplicated(keep='last')].sort_index().reindex(columns=tickers).apply(pd.to_numeric,errors='coerce')
 
-def prices(tickers, sessions, batch_size=50):
+def prices(tickers, sessions, batch_size=50, include_ohlc=False):
     import yfinance as yf
-    tickers=list(dict.fromkeys(tickers)); close=[]; raw=[]; volume=[]
+    tickers=list(dict.fromkeys(tickers)); close=[]; raw=[]; volume=[]; extras={k:[] for k in ("Open","High","Low")}
     for i in range(0,len(tickers),batch_size):
-        batch=tickers[i:i+batch_size]; pieces={k:pd.DataFrame(index=sessions,columns=batch,dtype=float) for k in ['Close','Adj Close','Volume']}
+        batch=tickers[i:i+batch_size]; pieces={k:pd.DataFrame(index=sessions,columns=batch,dtype=float) for k in ['Close','Adj Close','Volume']+ (list(extras) if include_ohlc else [])}
         pending=batch
         for attempt in range(3):
             try:
@@ -60,10 +60,15 @@ def prices(tickers, sessions, batch_size=50):
             except Exception as e: LOG.warning('Batch %s attempt %s: %s',i,attempt+1,e)
             if attempt<2: time.sleep(2**(attempt+1))
         raw.append(pieces['Close']); close.append(pieces['Adj Close']); volume.append(pieces['Volume'])
+        if include_ohlc:
+            for k in extras: extras[k].append(pieces[k])
         LOG.info('Price batch %s/%s; %s missing recent close',min(i+batch_size,len(tickers)),len(tickers),len(pending))
         time.sleep(.4)
     a,r,v=(pd.concat(x,axis=1).reindex(index=sessions,columns=tickers) for x in [close,raw,volume])
-    return a.where(a>0),r.where(r>0),v.where(v>=0)
+    result=(a.where(a>0),r.where(r>0),v.where(v>=0))
+    if include_ohlc:
+        return (*result,{k:pd.concat(parts,axis=1).reindex(index=sessions,columns=tickers) for k,parts in extras.items()})
+    return result
 
 def fred(sessions):
     result=pd.DataFrame(index=sessions)
