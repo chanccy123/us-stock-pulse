@@ -31,10 +31,12 @@ jobs:
       - name: Unit tests
         run: python -m pytest -q
       - name: Check frontend JavaScript
-        run: node --check site/app.js
+        run: node --check site/app.js && node --check site/advanced.js
       - name: Build daily snapshot
         env:
           # Explicit authorization required before publishing any non-demo data.
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           ALLOW_PUBLIC_DATA: ${{ vars.ALLOW_PUBLIC_DATA }}
         run: |
           if [ "$ALLOW_PUBLIC_DATA" = "true" ]; then
