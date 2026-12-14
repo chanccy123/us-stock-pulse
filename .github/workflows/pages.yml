@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # 22:25 UTC = 17:25 EST / 18:25 EDT; always after close + 60 min.
+    # 22:25 UTC = 17:25 EST / 18:25 EDT
     - cron: '25 22 * * 1-5'
 permissions:
   contents: read
@@ -34,7 +34,9 @@ jobs:
         run: node --check site/app.js && node --check site/advanced.js
       - name: Build daily snapshot
         env:
-          # Explicit authorization required before publishing any non-demo data.
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           ALLOW_PUBLIC_DATA: ${{ vars.ALLOW_PUBLIC_DATA }}
