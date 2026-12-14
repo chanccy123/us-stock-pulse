@@ -34,7 +34,7 @@ def test_adjusted_ohlc_and_missing():
 def test_ai_success_and_fallback(monkeypatch):
     u,a,r,v,f=demo(completed_sessions('2025-11-28T19:30:00Z'))
     d=build(u,a,r,v,f,'live','test');d['theme_rotation']=theme_rotation(a)
-    monkeypatch.setenv('OPENAI_API_KEY','test-key');monkeypatch.setenv('OPENAI_MODEL','test-model')
+    monkeypatch.setenv('AI_PROVIDER','openai');monkeypatch.setenv('OPENAI_API_KEY','test-key');monkeypatch.setenv('OPENAI_MODEL','test-model')
     import pulse.advanced as adv
     class Response:
         def raise_for_status(self): pass
