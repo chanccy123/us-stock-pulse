@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # 22:25 UTC = 17:25 EST / 18:25 EDT
+    # 22:25 UTC = 17:25 EST / 18:25 EDT; always after close + 60 min.
     - cron: '25 22 * * 1-5'
 permissions:
   contents: read
@@ -31,9 +31,22 @@ jobs:
       - name: Unit tests
         run: python -m pytest -q
       - name: Check frontend JavaScript
-        run: node --check site/app.js && node --check site/advanced.js
+        run: node --check site/app.js && node --check site/advanced.js && node --check site/macro.js
+      - name: Prepare macro calendar
+        env:
+          ALLOW_PUBLIC_DATA: ${{ vars.ALLOW_PUBLIC_DATA }}
+        run: |
+          mode=demo
+          if [ "$ALLOW_PUBLIC_DATA" = "true" ]; then mode=live; fi
+          if git fetch --no-tags origin refs/heads/macro-data 2>/dev/null && git show FETCH_HEAD:macro.json > /tmp/macro_previous.json && python -c 'import json,sys,datetime as d; j=json.load(open("/tmp/macro_previous.json")); age=d.datetime.now(d.timezone.utc)-d.datetime.fromisoformat(j["generated_at"]); assert j["schema"]==1 and j["mode"]==sys.argv[1] and len(j["items"])==28 and d.timedelta(0)<=age<=d.timedelta(hours=48)' "$mode"; then
+            mkdir -p site/data
+            cp /tmp/macro_previous.json site/data/macro.json
+          else
+            python -m pulse.macro --mode "$mode" || { rm -f site/data/macro.json; echo "Macro snapshot unavailable; continuing market deployment"; }
+          fi
       - name: Build daily snapshot
         env:
+          # Explicit authorization required before publishing any non-demo data.
           AI_PROVIDER: ${{ vars.AI_PROVIDER }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
