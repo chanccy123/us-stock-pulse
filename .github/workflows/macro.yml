@@ -1,0 +1,66 @@
+name: Update US Macro Calendar
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'pulse/macro.py'
+      - 'pulse/macro_review.py'
+      - 'macro_overrides.json'
+      - '.github/workflows/macro.yml'
+  schedule:
+    # Hourly on US weekday mornings/afternoons, subject to Actions scheduling delays.
+    - cron: '45 12-22 * * 1-5'
+permissions:
+  contents: write
+concurrency:
+  group: us-stock-pulse-macro
+  cancel-in-progress: false
+jobs:
+  macro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Prepare data branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code --heads origin macro-data >/dev/null; then
+            git fetch --no-tags origin refs/heads/macro-data
+            git worktree add -B macro-data /tmp/macro-data FETCH_HEAD
+          else
+            # Create an orphan commit with no code, only the public macro snapshot.
+            git worktree add --detach /tmp/macro-data HEAD
+            git -C /tmp/macro-data switch --orphan macro-data
+          fi
+      - name: Fetch macro data and optional AI outlook
+        env:
+          ALLOW_PUBLIC_DATA: ${{ vars.ALLOW_PUBLIC_DATA }}
+          MACRO_AI_ENABLED: ${{ vars.MACRO_AI_ENABLED }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+        run: |
+          mode=demo
+          if [ "$ALLOW_PUBLIC_DATA" = "true" ]; then mode=live; fi
+          python -m pulse.macro --mode "$mode" --output /tmp/new-macro.json --previous /tmp/macro-data/macro.json
+      - name: Publish public macro snapshot only
+        run: |
+          cp /tmp/new-macro.json /tmp/macro-data/macro.json
+          git -C /tmp/macro-data add macro.json
+          if ! git -C /tmp/macro-data diff --cached --quiet; then
+            git -C /tmp/macro-data commit -m 'Refresh macro calendar snapshot'
+            git -C /tmp/macro-data push origin HEAD:refs/heads/macro-data
+          fi
